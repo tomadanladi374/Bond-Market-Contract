@@ -51,6 +51,11 @@
   }
 )
 
+(define-map operator-approvals
+  { owner: principal, operator: principal }
+  { approved: bool }
+)
+
 (define-read-only (get-bond (bond-id uint))
   (map-get? bonds { bond-id: bond-id })
 )
@@ -417,5 +422,40 @@
         state
       )
     )
+  )
+)
+
+(define-read-only (is-approved-for-all (owner principal) (operator principal))
+  (match (map-get? operator-approvals { owner: owner, operator: operator })
+    data (get approved data)
+    false
+  )
+)
+
+(define-public (set-approval-for-all (operator principal) (approved bool))
+  (begin
+    (map-set operator-approvals { owner: tx-sender, operator: operator } { approved: approved })
+    (ok true)
+  )
+)
+
+(define-public (transfer-from (bond-id uint) (from principal) (to principal))
+  (match (map-get? bonds { bond-id: bond-id })
+    bond-data
+    (let
+      (
+        (holder (get holder bond-data))
+        (approved (is-approved-for-all from tx-sender))
+        (can-transfer (or (is-eq tx-sender from) approved))
+      )
+      (asserts! (is-eq holder from) err-unauthorized)
+      (asserts! can-transfer err-unauthorized)
+      (asserts! (not (get is-redeemed bond-data)) err-bond-already-redeemed)
+      (map-set bonds { bond-id: bond-id } (merge bond-data { holder: to }))
+      (update-user-bond-count from -1)
+      (update-user-bond-count to 1)
+      (ok true)
+    )
+    err-not-found
   )
 )
