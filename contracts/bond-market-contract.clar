@@ -459,3 +459,55 @@
     err-not-found
   )
 )
+
+(define-read-only (get-bonds-page (start-id uint) (limit uint))
+  (let
+    (
+      (max-id (var-get next-bond-id))
+      (cap (if (> limit u20) u20 limit))
+      (state { bonds: (list), start: start-id, max-id: max-id, count: u0, cap: cap })
+      (indices (list u0 u1 u2 u3 u4 u5 u6 u7 u8 u9 u10 u11 u12 u13 u14 u15 u16 u17 u18 u19))
+      (result (fold collect-bond-page indices state))
+    )
+    (get bonds result)
+  )
+)
+
+(define-private (collect-bond-page (index uint) (state { bonds: (list 20 { bond-id: uint, issuer: principal, holder: principal, face-value: uint, purchase-price: uint, maturity-block: uint, is-redeemed: bool, coupon-rate: uint, coupon-frequency: uint, last-coupon-block: uint }), start: uint, max-id: uint, count: uint, cap: uint }))
+  (let
+    (
+      (current-bonds (get bonds state))
+      (start (get start state))
+      (max-id (get max-id state))
+      (count (get count state))
+      (cap (get cap state))
+      (candidate-id (+ start index))
+    )
+    (if (or (>= candidate-id max-id) (>= count cap))
+      state
+      (match (map-get? bonds { bond-id: candidate-id })
+        bond-data
+        (let
+          (
+            (summary {
+              bond-id: candidate-id,
+              issuer: (get issuer bond-data),
+              holder: (get holder bond-data),
+              face-value: (get face-value bond-data),
+              purchase-price: (get purchase-price bond-data),
+              maturity-block: (get maturity-block bond-data),
+              is-redeemed: (get is-redeemed bond-data),
+              coupon-rate: (get coupon-rate bond-data),
+              coupon-frequency: (get coupon-frequency bond-data),
+              last-coupon-block: (get last-coupon-block bond-data)
+            })
+            (next-bonds (unwrap-panic (as-max-len? (append current-bonds summary) u20)))
+            (next-count (+ count u1))
+          )
+          { bonds: next-bonds, start: start, max-id: max-id, count: next-count, cap: cap }
+        )
+        state
+      )
+    )
+  )
+)
