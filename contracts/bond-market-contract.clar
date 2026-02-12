@@ -11,6 +11,8 @@
 (define-constant err-invalid-coupon-rate (err u109))
 (define-constant err-no-coupon-due (err u110))
 (define-constant err-coupon-already-claimed (err u111))
+(define-constant err-listing-not-found (err u112))
+(define-constant err-invalid-price (err u113))
 
 (define-data-var next-bond-id uint u1)
 (define-data-var total-bonds-issued uint u0)
@@ -54,6 +56,11 @@
 (define-map operator-approvals
   { owner: principal, operator: principal }
   { approved: bool }
+)
+
+(define-map market-listings
+  { bond-id: uint }
+  { price: uint, seller: principal }
 )
 
 (define-read-only (get-bond (bond-id uint))
@@ -509,5 +516,69 @@
         state
       )
     )
+  )
+)
+
+(define-public (list-bond (bond-id uint) (price uint))
+  (match (map-get? bonds { bond-id: bond-id })
+    bond-data
+    (let
+      (
+        (holder (get holder bond-data))
+      )
+      (asserts! (is-eq tx-sender holder) err-unauthorized)
+      (asserts! (not (get is-redeemed bond-data)) err-bond-already-redeemed)
+      (asserts! (> price u0) err-invalid-price)
+      (map-set market-listings { bond-id: bond-id } { price: price, seller: tx-sender })
+      (ok true)
+    )
+    err-not-found
+  )
+)
+
+(define-public (unlist-bond (bond-id uint))
+  (match (map-get? market-listings { bond-id: bond-id })
+    listing
+    (begin
+      (asserts! (is-eq tx-sender (get seller listing)) err-unauthorized)
+      (map-delete market-listings { bond-id: bond-id })
+      (ok true)
+    )
+    err-listing-not-found
+  )
+)
+
+(define-public (buy-listed-bond (bond-id uint))
+  (match (map-get? market-listings { bond-id: bond-id })
+    listing
+    (let
+      (
+        (price (get price listing))
+        (seller (get seller listing))
+      )
+      (match (map-get? bonds { bond-id: bond-id })
+        bond-data
+        (let
+          (
+            (holder (get holder bond-data))
+          )
+          (asserts! (is-eq seller holder) err-listing-not-found)
+          (asserts! (not (get is-redeemed bond-data)) err-bond-already-redeemed)
+          (asserts! (not (is-eq tx-sender holder)) err-unauthorized)
+          
+          (try! (stx-transfer? price tx-sender seller))
+          
+          (map-set bonds { bond-id: bond-id } (merge bond-data { holder: tx-sender }))
+          (map-delete market-listings { bond-id: bond-id })
+          
+          (update-user-bond-count seller -1)
+          (update-user-bond-count tx-sender 1)
+          
+          (ok true)
+        )
+        err-not-found
+      )
+    )
+    err-listing-not-found
   )
 )
